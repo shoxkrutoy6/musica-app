@@ -1,22 +1,32 @@
-
-name: SONORA MUSIC CI/CD
+name: Music App CI/CD
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - master
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: music-deployment
+  cancel-in-progress: true
 
 jobs:
-  install-test-build:
+  build:
+    name: Install, Test & Build
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Node.js
@@ -28,40 +38,32 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
-      - name: Test
-        run: npm test --if-present
+      - name: Run Tests
+        run: npm run test --if-present
 
-      - name: Build
-        run: npm run build
+      - name: Run Linter
+        run: npm run lint --if-present
+
+      - name: Build Vite Project
+        run: npm run build -- --base=/${GITHUB_REPOSITORY#*/}/
 
       - name: Upload Build
-        uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'  github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v3
         with:
-          name: music-build
-          path: dist/
+          path: ./dist
 
   deploy:
-    needs: install-test-build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    name: Deploy Music App
+    if: github.event_name == 'push'  github.event_name == 'workflow_dispatch'
+    needs: build
     runs-on: ubuntu-latest
 
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Download Build
-        uses: actions/download-artifact@v4
-        with:
-          name: music-build
-          path: dist/
-
-      - name: Deploy to Netlify
-        run: npx netlify-cli deploy --prod --dir=dist
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
